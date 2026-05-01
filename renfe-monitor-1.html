@@ -1,0 +1,709 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Monitor Renfe — Retards +15 min</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Barlow+Condensed:wght@400;600;700;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #080c10;
+    --panel: #0d1318;
+    --border: #1a2530;
+    --border-bright: #243240;
+    --green: #00e676;
+    --green-dim: #00e67622;
+    --red: #ff3d3d;
+    --red-dim: #ff3d3d18;
+    --orange: #ff9100;
+    --orange-dim: #ff910018;
+    --yellow: #ffd600;
+    --blue: #40c4ff;
+    --blue-dim: #40c4ff15;
+    --text: #c8d8e8;
+    --text-dim: #4a6070;
+    --mono: 'Share Tech Mono', monospace;
+    --sans: 'Barlow Condensed', sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--mono);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Scanline overlay */
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.06) 2px,
+      rgba(0,0,0,0.06) 4px
+    );
+    pointer-events: none;
+    z-index: 999;
+  }
+
+  header {
+    border-bottom: 1px solid var(--border);
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    background: var(--panel);
+    position: sticky;
+    top: 0;
+    z-index: 10;
+  }
+
+  .logo-block {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .logo-icon {
+    font-size: 22px;
+    filter: drop-shadow(0 0 8px var(--blue));
+  }
+
+  .logo-text {
+    font-family: var(--sans);
+    font-weight: 900;
+    font-size: 20px;
+    letter-spacing: 3px;
+    color: #fff;
+    text-transform: uppercase;
+  }
+
+  .logo-sub {
+    font-size: 10px;
+    color: var(--text-dim);
+    letter-spacing: 2px;
+  }
+
+  .header-right {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+  }
+
+  .status-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 8px var(--green);
+    animation: pulse-green 2s infinite;
+  }
+  .status-dot.error { background: var(--red); box-shadow: 0 0 8px var(--red); animation: none; }
+  .status-dot.loading { background: var(--orange); box-shadow: 0 0 8px var(--orange); }
+
+  @keyframes pulse-green {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  .status-text { font-size: 11px; color: var(--text-dim); }
+  .refresh-btn {
+    background: var(--border);
+    border: 1px solid var(--border-bright);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 6px 14px;
+    cursor: pointer;
+    letter-spacing: 1px;
+    transition: all 0.2s;
+  }
+  .refresh-btn:hover { background: var(--blue-dim); border-color: var(--blue); color: var(--blue); }
+
+  .stats-bar {
+    display: flex;
+    gap: 0;
+    border-bottom: 1px solid var(--border);
+    background: #0a0f14;
+  }
+
+  .stat {
+    flex: 1;
+    padding: 10px 20px;
+    border-right: 1px solid var(--border);
+    text-align: center;
+  }
+  .stat:last-child { border-right: none; }
+  .stat-val {
+    font-family: var(--sans);
+    font-size: 28px;
+    font-weight: 900;
+    line-height: 1;
+  }
+  .stat-label { font-size: 9px; color: var(--text-dim); letter-spacing: 2px; margin-top: 2px; text-transform: uppercase; }
+  .stat-total .stat-val { color: var(--blue); }
+  .stat-delayed .stat-val { color: var(--red); }
+  .stat-avg .stat-val { color: var(--orange); }
+  .stat-ok .stat-val { color: var(--green); }
+
+  .toolbar {
+    padding: 10px 24px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+
+  .filter-btn {
+    font-family: var(--mono);
+    font-size: 10px;
+    padding: 4px 12px;
+    border: 1px solid var(--border-bright);
+    background: transparent;
+    color: var(--text-dim);
+    cursor: pointer;
+    letter-spacing: 1px;
+    transition: all 0.15s;
+  }
+  .filter-btn.active, .filter-btn:hover {
+    border-color: var(--blue);
+    color: var(--blue);
+    background: var(--blue-dim);
+  }
+  .filter-btn.av.active { border-color: var(--red); color: var(--red); background: var(--red-dim); }
+  .filter-btn.ld.active { border-color: var(--orange); color: var(--orange); background: var(--orange-dim); }
+  .filter-btn.md.active { border-color: var(--yellow); color: var(--yellow); background: rgba(255,214,0,0.1); }
+  .filter-btn.re.active { border-color: var(--green); color: var(--green); background: var(--green-dim); }
+
+  .min-label { font-size: 10px; color: var(--text-dim); margin-left: auto; letter-spacing: 1px; }
+
+  .main {
+    padding: 20px 24px;
+  }
+
+  .section-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+
+  .section-title {
+    font-family: var(--sans);
+    font-weight: 700;
+    font-size: 13px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: var(--text-dim);
+  }
+
+  .section-count {
+    font-size: 11px;
+    color: var(--red);
+    background: var(--red-dim);
+    border: 1px solid var(--red);
+    padding: 1px 8px;
+  }
+
+  .trains-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+    gap: 12px;
+  }
+
+  .train-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    padding: 14px 16px;
+    cursor: pointer;
+    transition: all 0.2s;
+    position: relative;
+    overflow: hidden;
+  }
+  .train-card::before {
+    content: '';
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    width: 3px;
+  }
+  .train-card.av::before { background: var(--red); box-shadow: 0 0 8px var(--red); }
+  .train-card.ld::before { background: var(--orange); box-shadow: 0 0 8px var(--orange); }
+  .train-card.md::before { background: var(--yellow); }
+  .train-card.re::before { background: var(--green); }
+
+  .train-card:hover {
+    border-color: var(--border-bright);
+    transform: translateY(-1px);
+    box-shadow: 0 4px 20px rgba(0,0,0,0.4);
+  }
+
+  .train-card.copied {
+    border-color: var(--green);
+    background: var(--green-dim);
+  }
+
+  .card-top {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+
+  .type-badge {
+    font-family: var(--sans);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    padding: 2px 8px;
+    border: 1px solid;
+    flex-shrink: 0;
+  }
+  .type-badge.av { color: var(--red); border-color: var(--red); background: var(--red-dim); }
+  .type-badge.ld { color: var(--orange); border-color: var(--orange); background: var(--orange-dim); }
+  .type-badge.md { color: var(--yellow); border-color: var(--yellow); background: rgba(255,214,0,0.08); }
+  .type-badge.re { color: var(--green); border-color: var(--green); background: var(--green-dim); }
+
+  .train-id {
+    font-size: 18px;
+    font-weight: bold;
+    color: #fff;
+    letter-spacing: 2px;
+    line-height: 1;
+  }
+
+  .delay-badge {
+    margin-left: auto;
+    font-family: var(--sans);
+    font-size: 26px;
+    font-weight: 900;
+    line-height: 1;
+  }
+  .delay-badge.high { color: var(--red); text-shadow: 0 0 12px var(--red); }
+  .delay-badge.med { color: var(--orange); }
+  .delay-badge.low { color: var(--yellow); }
+
+  .route {
+    font-size: 12px;
+    color: var(--text);
+    margin-bottom: 6px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .route-origin { color: #fff; font-weight: bold; }
+  .route-arrow { color: var(--text-dim); }
+  .route-dest { color: #fff; font-weight: bold; }
+
+  .next-stop {
+    font-size: 11px;
+    color: var(--blue);
+    margin-bottom: 12px;
+  }
+  .next-stop span { color: var(--text-dim); }
+
+  .copy-btn {
+    width: 100%;
+    background: var(--border);
+    border: 1px solid var(--border-bright);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 10px;
+    padding: 7px;
+    cursor: pointer;
+    letter-spacing: 1px;
+    text-align: center;
+    transition: all 0.2s;
+    text-transform: uppercase;
+  }
+  .copy-btn:hover { background: var(--blue-dim); border-color: var(--blue); color: var(--blue); }
+  .copy-btn.done { background: var(--green-dim); border-color: var(--green); color: var(--green); }
+
+  .empty-state {
+    grid-column: 1 / -1;
+    text-align: center;
+    padding: 60px 20px;
+    color: var(--text-dim);
+  }
+  .empty-state .icon { font-size: 48px; margin-bottom: 12px; opacity: 0.5; }
+  .empty-state p { font-size: 12px; letter-spacing: 2px; text-transform: uppercase; }
+
+  .loading-state {
+    grid-column: 1 / -1;
+    text-align: center;
+    padding: 60px 20px;
+    color: var(--text-dim);
+  }
+
+  .spinner {
+    width: 32px; height: 32px;
+    border: 2px solid var(--border);
+    border-top-color: var(--blue);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+    margin: 0 auto 16px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .ticker {
+    position: fixed;
+    bottom: 0; left: 0; right: 0;
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+    font-size: 10px;
+    color: var(--text-dim);
+    padding: 6px 24px;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    z-index: 10;
+  }
+  .ticker-label { color: var(--blue); letter-spacing: 2px; flex-shrink: 0; }
+  .ticker-text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+  .countdown {
+    margin-left: auto;
+    flex-shrink: 0;
+    color: var(--text-dim);
+    font-size: 10px;
+  }
+  .countdown span { color: var(--blue); }
+
+  .preview-box {
+    background: #000;
+    border: 1px solid var(--border-bright);
+    padding: 10px 14px;
+    font-size: 11px;
+    line-height: 1.6;
+    color: var(--text-dim);
+    margin-bottom: 10px;
+    font-family: var(--mono);
+    white-space: pre-wrap;
+  }
+
+  @media (max-width: 600px) {
+    .trains-grid { grid-template-columns: 1fr; }
+    .stats-bar { flex-wrap: wrap; }
+    .stat { min-width: 45%; border-bottom: 1px solid var(--border); }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo-block">
+    <span class="logo-icon">🚆</span>
+    <div>
+      <div class="logo-text">RENFE MONITOR</div>
+      <div class="logo-sub">RETARDS EN TEMPS REAL · +15 MIN</div>
+    </div>
+  </div>
+  <div class="header-right">
+    <div class="status-dot" id="statusDot"></div>
+    <span class="status-text" id="statusText">Connectant...</span>
+    <button class="refresh-btn" onclick="fetchData()">↻ ACTUALITZAR</button>
+  </div>
+</header>
+
+<div class="stats-bar">
+  <div class="stat stat-total">
+    <div class="stat-val" id="statTotal">—</div>
+    <div class="stat-label">Trens actius</div>
+  </div>
+  <div class="stat stat-delayed">
+    <div class="stat-val" id="statDelayed">—</div>
+    <div class="stat-label">Retard +15 min</div>
+  </div>
+  <div class="stat stat-avg">
+    <div class="stat-val" id="statAvg">—</div>
+    <div class="stat-label">Retard màxim</div>
+  </div>
+  <div class="stat stat-ok">
+    <div class="stat-val" id="statOk">—</div>
+    <div class="stat-label">Puntuals</div>
+  </div>
+</div>
+
+<div class="toolbar">
+  <button class="filter-btn active" data-filter="all" onclick="setFilter('all', this)">TOTS</button>
+  <button class="filter-btn av" data-filter="AV" onclick="setFilter('AV', this)">AV</button>
+  <button class="filter-btn ld" data-filter="LD" onclick="setFilter('LD', this)">LD</button>
+  <button class="filter-btn md" data-filter="MD" onclick="setFilter('MD', this)">MD</button>
+  <button class="filter-btn re" data-filter="RE" onclick="setFilter('RE', this)">REGIONAL</button>
+  <span class="min-label">Actualització automàtica cada 30s</span>
+</div>
+
+<div class="main">
+  <div class="section-header">
+    <span class="section-title">Trens amb retard</span>
+    <span class="section-count" id="sectionCount">0 trens</span>
+  </div>
+  <div class="trains-grid" id="trainsGrid">
+    <div class="loading-state">
+      <div class="spinner"></div>
+      <div style="font-size:11px;letter-spacing:2px;">CARREGANT DADES...</div>
+    </div>
+  </div>
+</div>
+
+<div class="ticker">
+  <span class="ticker-label">LIVE</span>
+  <span class="ticker-text" id="tickerText">Esperant dades de Renfe...</span>
+  <span class="countdown">Propera actualització: <span id="countdown">30</span>s</span>
+</div>
+
+<script>
+// ---- CONFIG ----
+const API_LD = 'https://www.renfe.com/content/dam/renfe/es/viajeros/trenes/tiempo-real/flotaLD.json';
+const MIN_DELAY = 15;
+
+// Multiple proxies - tries each one until one works
+const PROXIES = [
+  url => `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
+  url => `https://corsproxy.io/?url=${encodeURIComponent(url)}`,
+  url => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(url)}`,
+  url => `https://proxy.cors.sh/${url}`,
+];
+
+async function fetchWithProxy(apiUrl) {
+  const urlWithTs = apiUrl + '?v=' + Date.now();
+  for (const makeUrl of PROXIES) {
+    try {
+      const res = await fetch(makeUrl(urlWithTs), {
+        signal: AbortSignal.timeout(9000),
+        headers: { 'x-requested-with': 'XMLHttpRequest' }
+      });
+      if (!res.ok) continue;
+      const text = await res.text();
+      const trimmed = text.trim();
+      if (!trimmed || (trimmed[0] !== '[' && trimmed[0] !== '{')) continue;
+      return JSON.parse(trimmed);
+    } catch(e) { continue; }
+  }
+  throw new Error('Tots els proxies han fallat');
+}
+
+let allTrains = [];
+let currentFilter = 'all';
+let countdownVal = 30;
+let countdownTimer = null;
+let autoRefresh = null;
+
+// Type classification
+function classifyType(train) {
+  const tipo = (train.tipTren || train.tipo || '').toUpperCase();
+  const serv = (train.servicio || train.corSer || '').toUpperCase();
+  if (/AVE|AV |AVLO|EUROMED|ALVIA|TALGO/.test(tipo) || /AV$|^AV /.test(serv)) return 'AV';
+  if (/ALARIA|INTERCITY|IC |TALGO|ALTARIA/.test(tipo)) return 'LD';
+  if (/MEDIA|MD |R\./.test(tipo) || /^MD/.test(serv)) return 'MD';
+  return 'RE';
+}
+
+function getTypeLabel(type) {
+  return { AV: 'Alta Velocitat', LD: 'Llarga Distància', MD: 'Mitja Distància', RE: 'Regional' }[type] || type;
+}
+
+function getTypeLabelShort(type) {
+  return { AV: 'AV', LD: 'LD', MD: 'MD', RE: 'Regional' }[type] || type;
+}
+
+function formatWhatsApp(train) {
+  const typeLabel = { AV: 'Alta Velocidad', LD: 'Larga Distancia', MD: 'Media Distancia', RE: 'Regional' }[train._type] || train._type;
+  const delay = train.ultRetraso || train.retraso || 0;
+  const id = train.codTren || train.id || '?';
+  const orig = (train.estOrigen || train.origen || '?').toUpperCase();
+  const dest = (train.estDestino || train.destino || '?').toUpperCase();
+  const nextStop = train.proxEstacion || train.siguienteParada || train.estSiguiente || '';
+
+  let msg = `ℹ️🚆 ${typeLabel} ${id} ${orig} → ${dest}, circula con una demora de +${delay} min`;
+  if (train.estActual || train.estAnterior) {
+    msg += ` a su paso por ${(train.estActual || train.estAnterior || '').toUpperCase()}`;
+  }
+  if (nextStop) {
+    msg += `\n▶️ Próxima parada: ${nextStop.toUpperCase()}`;
+  }
+  return msg;
+}
+
+function getDelayClass(delay) {
+  if (delay >= 45) return 'high';
+  if (delay >= 25) return 'med';
+  return 'low';
+}
+
+function renderCards(trains) {
+  const grid = document.getElementById('trainsGrid');
+  document.getElementById('sectionCount').textContent = trains.length + ' trens';
+
+  if (trains.length === 0) {
+    grid.innerHTML = `<div class="empty-state">
+      <div class="icon">✅</div>
+      <p>Cap tren amb retard superior a ${MIN_DELAY} min</p>
+    </div>`;
+    return;
+  }
+
+  const filtered = currentFilter === 'all' ? trains : trains.filter(t => t._type === currentFilter);
+
+  if (filtered.length === 0) {
+    grid.innerHTML = `<div class="empty-state">
+      <div class="icon">🔍</div>
+      <p>Cap tren ${currentFilter} amb retard en aquest moment</p>
+    </div>`;
+    return;
+  }
+
+  grid.innerHTML = filtered.map(train => {
+    const delay = train.ultRetraso || train.retraso || 0;
+    const id = train.codTren || train.id || '?';
+    const orig = (train.estOrigen || train.origen || '?').toUpperCase();
+    const dest = (train.estDestino || train.destino || '?').toUpperCase();
+    const nextStop = train.proxEstacion || train.siguienteParada || train.estSiguiente || '—';
+    const type = train._type;
+    const msg = formatWhatsApp(train).replace(/</g, '&lt;');
+
+    return `<div class="train-card ${type.toLowerCase()}" id="card-${id}">
+      <div class="card-top">
+        <span class="type-badge ${type.toLowerCase()}">${getTypeLabelShort(type)}</span>
+        <div>
+          <div class="train-id">${id}</div>
+        </div>
+        <div class="delay-badge ${getDelayClass(delay)}">+${delay}<span style="font-size:14px">min</span></div>
+      </div>
+      <div class="route">
+        <span class="route-origin">${orig}</span>
+        <span class="route-arrow">→</span>
+        <span class="route-dest">${dest}</span>
+      </div>
+      <div class="next-stop"><span>▶️ Pròxima parada: </span>${nextStop.toUpperCase()}</div>
+      <div class="preview-box">${formatWhatsApp(train)}</div>
+      <button class="copy-btn" onclick="copyMsg('${id}', this)">📋 COPIAR PER WHATSAPP</button>
+    </div>`;
+  }).join('');
+}
+
+function copyMsg(id, btn) {
+  const train = allTrains.find(t => (t.codTren || t.id) == id);
+  if (!train) return;
+  const msg = formatWhatsApp(train);
+  navigator.clipboard.writeText(msg).then(() => {
+    btn.textContent = '✅ COPIAT!';
+    btn.classList.add('done');
+    const card = document.getElementById('card-' + id);
+    if (card) card.classList.add('copied');
+    setTimeout(() => {
+      btn.textContent = '📋 COPIAR PER WHATSAPP';
+      btn.classList.remove('done');
+      if (card) card.classList.remove('copied');
+    }, 2500);
+  });
+}
+
+function setFilter(f, btn) {
+  currentFilter = f;
+  document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderCards(allTrains);
+}
+
+async function fetchData() {
+  const dot = document.getElementById('statusDot');
+  const statusText = document.getElementById('statusText');
+  dot.className = 'status-dot loading';
+  statusText.textContent = 'Carregant...';
+
+  try {
+    const data = await fetchWithProxy(API_LD);
+
+    // Renfe API returns array or object with trains
+    let trains = [];
+    if (Array.isArray(data)) trains = data;
+    else if (data.trenes) trains = data.trenes;
+    else if (data.data) trains = data.data;
+    else trains = Object.values(data).filter(v => typeof v === 'object' && v !== null);
+
+    // Classify and filter
+    trains = trains.map(t => ({ ...t, _type: classifyType(t) }));
+
+    const total = trains.length;
+    const delayed = trains.filter(t => (t.ultRetraso || t.retraso || 0) >= MIN_DELAY);
+    const onTime = trains.filter(t => (t.ultRetraso || t.retraso || 0) < 5).length;
+    const maxDelay = delayed.length > 0 ? Math.max(...delayed.map(t => t.ultRetraso || t.retraso || 0)) : 0;
+
+    // Sort by delay desc
+    delayed.sort((a, b) => (b.ultRetraso || b.retraso || 0) - (a.ultRetraso || a.retraso || 0));
+    allTrains = delayed;
+
+    document.getElementById('statTotal').textContent = total;
+    document.getElementById('statDelayed').textContent = delayed.length;
+    document.getElementById('statAvg').textContent = maxDelay > 0 ? '+' + maxDelay + 'm' : '—';
+    document.getElementById('statOk').textContent = onTime;
+
+    dot.className = 'status-dot';
+    const now = new Date();
+    statusText.textContent = `Actualitzat ${now.getHours()}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
+
+    document.getElementById('tickerText').textContent =
+      delayed.length > 0
+        ? delayed.slice(0,5).map(t => `${t.codTren||t.id} (+${t.ultRetraso||t.retraso||0}min)`).join('  ·  ')
+        : 'Tots els trens circulen amb normalitat';
+
+    renderCards(allTrains);
+    resetCountdown();
+
+  } catch(err) {
+    dot.className = 'status-dot error';
+    statusText.textContent = 'Error de connexió';
+
+    // Show mock data for demo
+    loadDemoData();
+  }
+}
+
+function loadDemoData() {
+  // Demo data in case API is blocked by CORS
+  const demo = [
+    { codTren: '02190', tipTren: 'AVE', estOrigen: 'MADRID PTA.ATOCHA', estDestino: 'SEVILLA - SANTA JUSTA', ultRetraso: 39, estActual: 'LOS ROSALES', proxEstacion: 'SEVILLA - SANTA JUSTA', _type: 'AV' },
+    { codTren: '00674', tipTren: 'ALVIA', estOrigen: 'BARCELONA SANTS', estDestino: 'MADRID PTA.ATOCHA', ultRetraso: 27, estActual: 'ZARAGOZA DELICIAS', proxEstacion: 'GUADALAJARA', _type: 'AV' },
+    { codTren: '11422', tipTren: 'TALGO', estOrigen: 'VALENCIA JOAQUIN SOROLLA', estDestino: 'BARCELONA SANTS', ultRetraso: 22, estActual: 'TARRAGONA', proxEstacion: 'BARCELONA SANTS', _type: 'LD' },
+    { codTren: '17834', tipTren: 'MD', estOrigen: 'MADRID ATOCHA CERCANIAS', estDestino: 'TOLEDO', ultRetraso: 18, proxEstacion: 'TOLEDO', _type: 'MD' },
+    { codTren: 'R-0431', tipTren: 'REGIONAL', estOrigen: 'LEON', estDestino: 'OVIEDO', ultRetraso: 16, proxEstacion: 'POLA DE LENA', _type: 'RE' },
+  ];
+
+  allTrains = demo;
+  document.getElementById('statTotal').textContent = '~142';
+  document.getElementById('statDelayed').textContent = demo.length;
+  document.getElementById('statAvg').textContent = '+39m';
+  document.getElementById('statOk').textContent = '~98';
+  document.getElementById('statusText').textContent = 'MODE DEMO (CORS blocat)';
+  document.getElementById('tickerText').textContent = '⚠️ MODE DEMO — No s\'ha pogut connectar a Renfe. Reintentant en 30s...';
+
+  renderCards(allTrains);
+  resetCountdown();
+}
+
+function resetCountdown() {
+  countdownVal = 30;
+  clearInterval(countdownTimer);
+  countdownTimer = setInterval(() => {
+    countdownVal--;
+    document.getElementById('countdown').textContent = countdownVal;
+    if (countdownVal <= 0) {
+      fetchData();
+    }
+  }, 1000);
+}
+
+// Boot
+fetchData();
+</script>
+</body>
+</html>
